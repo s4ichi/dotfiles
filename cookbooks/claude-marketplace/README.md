@@ -1,21 +1,21 @@
 # claude-marketplace
 
-この dotfiles リポジトリを **Claude Code のローカル marketplace** としてホストする cookbook。
-`files/` 配下に plugin を置き、`default.rb`（mitamae レシピ）が `claude` CLI 経由で
-marketplace を登録し plugin を有効化する。`./bin/install` を流すだけで、任意のマシンで
-`/plugin`・CLI から自分の skill/plugin が参照できる状態を再現する。
+この dotfiles リポジトリを **Claude Code の plugin marketplace**（GitHub ホスト）として公開する cookbook。
+`files/plugins/` 配下に plugin を置き、`default.rb`（mitamae レシピ）が `claude` CLI 経由で
+GitHub の `s4ichi/dotfiles` を marketplace として登録し plugin を有効化する。
+`./bin/install` を流すだけで、任意のマシンで `/plugin`・CLI から自分の skill/plugin が参照できる状態を再現する。
 
 ## 構成
 
 ```
+.claude-plugin/
+└── marketplace.json                 # カタログ（repo ルート・唯一）: plugins[] を列挙
 cookbooks/claude-marketplace/
 ├── default.rb                       # marketplace 登録 + plugin install（レシピ）
 ├── README.md
-└── files/                           # ← marketplace root（CLI がこの絶対パスを参照）
-    ├── .claude-plugin/
-    │   └── marketplace.json         # カタログ: plugins[] が ./plugins/* を列挙
+└── files/
     └── plugins/
-        └── s4ichi/           # plugin の実体
+        └── s4ichi/                  # plugin の実体
             ├── .claude-plugin/
             │   └── plugin.json      # plugin manifest（version なし）
             └── skills/
@@ -23,7 +23,8 @@ cookbooks/claude-marketplace/
                     └── SKILL.md     # skill 例: 会話を引き継ぎドキュメントに要約
 ```
 
-- **marketplace** = カタログ（どの plugin があるか）。`files/.claude-plugin/marketplace.json`。
+- **marketplace** = カタログ（どの plugin があるか）。**repo ルートの** `.claude-plugin/marketplace.json`。
+  GitHub shorthand（`claude plugin marketplace add s4ichi/dotfiles`）がこれを参照する。
 - **plugin** = 実体。`files/plugins/<name>/`。`skills/` の他に将来 `agents/` `hooks/` `.mcp.json` `bin/` `scripts/` を足せる。
 - `.claude-plugin/` にはマニフェスト（marketplace.json / plugin.json）だけを置く。`skills/` 等は plugin root 直下（`.claude-plugin/` の兄弟）。
 
@@ -32,13 +33,15 @@ cookbooks/claude-marketplace/
 1. skill を足す: `files/plugins/<plugin>/skills/<skill>/SKILL.md` を作る（`handoff/SKILL.md` を参考に）。
    frontmatter は `name` と `description`（必須）。任意で `argument-hint` `disable-model-invocation` など。
 2. plugin を新設する場合: `files/plugins/<name>/.claude-plugin/plugin.json` を作り、
-   `files/.claude-plugin/marketplace.json` の `plugins[]` に `{ "name": "<name>", "source": "./plugins/<name>" }` を追記。
+   repo ルートの `.claude-plugin/marketplace.json` の `plugins[]` に
+   `{ "name": "<name>", "source": "./cookbooks/claude-marketplace/files/plugins/<name>" }` を追記。
 3. install 対象にする: `default.rb` の `node[:claude_marketplace][:plugins]` に `<name>` を追加。
-4. `./bin/install` を流す。
+4. master に push して `./bin/install` を流す。
 
 ## 開発ループ
 
-install 版は cache に copy されるため、編集をすぐ試すなら install せず `--plugin-dir` で読み込むのが速い。
+install 版は GitHub（master）から cache に copy されるため、手元の編集を試すには
+install せず `--plugin-dir` でライブ読込するのが速い。
 
 ```sh
 # ライブ読込で起動（install 不要）
@@ -48,41 +51,23 @@ claude --plugin-dir cookbooks/claude-marketplace/files/plugins/s4ichi
 /reload-plugins
 ```
 
-install 済みの plugin を編集後に反映する場合:
+install 済みの plugin に反映するには **master へ push してから** update する:
 
 ```sh
 claude plugin update s4ichi@s4ichi
+# もしくは marketplace ごと
+claude plugin marketplace update s4ichi
 ```
 
 ## 手動登録（レシピを使わない場合）
 
-ローカルの clone を参照（dotfiles 用・レシピもこれ）:
-
 ```sh
-claude plugin marketplace add <repo>/cookbooks/claude-marketplace/files
+claude plugin marketplace add s4ichi/dotfiles
 claude plugin install s4ichi@s4ichi --scope user
 # もしくは Claude Code 内で /plugin
 ```
 
-GitHub から直接（clone 不要・任意マシン）:
-
-```sh
-claude plugin marketplace add s4ichi/dotfiles
-claude plugin install s4ichi@s4ichi --scope user
-```
-
-## 2 つの marketplace.json（同期に注意）
-
-github shorthand（`s4ichi/dotfiles`）は **repo ルートの** `.claude-plugin/marketplace.json` を見るため、
-カタログを 2 箇所に置いている。どちらも `name: s4ichi` で、違いは plugin の `source` 相対パスだけ:
-
-- `.claude-plugin/marketplace.json`（repo ルート／GitHub 用）
-  `source: ./cookbooks/claude-marketplace/files/plugins/<name>`
-- `cookbooks/claude-marketplace/files/.claude-plugin/marketplace.json`（ローカルパス登録／レシピ用）
-  `source: ./plugins/<name>`
-
-plugin を増減したら **両方の `plugins[]` を更新する**こと（`source` の相対パスだけ書き分ける）。
-ローカルと GitHub のどちらか一方を登録して使う（同名 `s4ichi` なので併用はしない）。
+clone 不要で任意マシンから登録できる。レシピ（`default.rb`）もこの GitHub 方式を使う。
 
 ## ベストプラクティス指針
 
@@ -99,10 +84,15 @@ plugin を増減したら **両方の `plugins[]` を更新する**こと（`sou
 
 ## レシピ（default.rb）メモ
 
-- リポジトリ絶対パスは `File.expand_path` で算出（マシンごとの clone 先差異に追従）。
+- marketplace は GitHub shorthand（`node[:claude_marketplace][:repository]` = `s4ichi/dotfiles`）で登録。
+  ローカル clone のパスには依存しない。
+- 旧ローカルパス登録（directory ソース）が残っているマシンでは、レシピが一度
+  `claude plugin marketplace remove` してから GitHub ソースで登録し直す（自動移行）。
 - `claude` CLI をユーザー権限（`user node[:user]` + `HOME`）で実行。Linux の `sudo -E` 実行下でも
   ユーザーの `~/.claude` に登録される。
 - `only_if "command -v claude"` で claude 未導入マシンでは skip。
 - 冪等性は `known_marketplaces.json` / `installed_plugins.json` の grep（`not_if`）で担保。
+  github ソースか否かは `"repo": "s4ichi/dotfiles"` の grep で判定する
+  （旧 directory 登録のパスにも `s4ichi/dotfiles` が含まれるため、名前だけの grep では判定できない）。
 - 更新を provision で自動化したくなったら、`node[:claude_marketplace]` に `auto_update` 属性を足し、
   有効時のみ `claude plugin update <plugin>@<name>` を回す execute を追加する（既定はオフ / 冪等優先）。
