@@ -8,3 +8,4 @@ npm-debug.log
 my_*
 *.csv
 .superset
+/.claude/worktrees
