@@ -1,21 +1,28 @@
 node.reverse_merge!(
   claude_marketplace: {
     name: 's4ichi',
+    repository: 's4ichi/dotfiles',
     plugins: ['s4ichi'], # install 対象。plugin を増やしたらここに追加
   },
 )
 
-repo_root       = File.expand_path('../../..', __FILE__)
-marketplace_dir = File.join(repo_root, 'cookbooks', 'claude-marketplace', 'files')
-home            = ENV['HOME']
-mp_name         = node[:claude_marketplace][:name]
-markets_state   = "#{home}/.claude/plugins/known_marketplaces.json"
-plugins_state   = "#{home}/.claude/plugins/installed_plugins.json"
+home          = ENV['HOME']
+mp_name       = node[:claude_marketplace][:name]
+mp_repo       = node[:claude_marketplace][:repository]
+markets_state = "#{home}/.claude/plugins/known_marketplaces.json"
+plugins_state = "#{home}/.claude/plugins/installed_plugins.json"
 
-execute "HOME='#{home}' claude plugin marketplace add '#{marketplace_dir}'" do
+github_registered = "grep -q '\"repo\": \"#{mp_repo}\"' '#{markets_state}'"
+
+execute "HOME='#{home}' claude plugin marketplace remove '#{mp_name}'" do
+  user node[:user]
+  only_if "command -v claude && test -f '#{markets_state}' && grep -q '\"#{mp_name}\"' '#{markets_state}' && ! #{github_registered}"
+end
+
+execute "HOME='#{home}' claude plugin marketplace add '#{mp_repo}'" do
   user node[:user]
   only_if 'command -v claude'
-  not_if "test -f '#{markets_state}' && grep -q '\"#{mp_name}\"' '#{markets_state}'"
+  not_if "test -f '#{markets_state}' && #{github_registered}"
 end
 
 node[:claude_marketplace][:plugins].each do |plugin|
