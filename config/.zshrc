@@ -146,6 +146,9 @@ alias fg=" fg"
 
 export PKG_CONFIG_PATH="${PKG_CONFIG_PATH}:/usr/local/lib/pkgconfig"
 
+# Language
+export LC_MESSAGES=C
+
 # after load
 for f in $(ls ${HOME}/.zsh/after/*.zsh | sort); do
     source $f
